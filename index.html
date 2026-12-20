@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<title>پیگیری تیم نظارت</title>
+<title>پیگیری</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://api.github.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <style>
 :root{--bg:#F4F5FA;--card:#fff;--ink:#16123A;--mut:#6F6B8F;--line:#E6E8F2;--pri:#2F3BBD;--pri2:#EEF0FF;--ok:#16A34A;--okb:#E8F7EE;--bad:#C53030;--badb:#FDECEC;--warn:#B45309;--warnb:#FEF3C7;--r:16px}
@@ -79,8 +79,10 @@ var fa = function(n){ return String(n).replace(/\d/g, function(d){ return '۰۱�
 var COL = {'نرمال':'#16A34A','موجه':'#0EA5E9','نوسانی':'#D98E2B','بحرانی':'#E11D48','بدون گزارش':'#9AA1B5','غیرفعال':'#64748B'};
 var OUT = [['answered','✅ جواب داد'],['promise','🤝 قول داد'],['excuse','📝 دلیل موجه'],['noans','📵 جواب نداد'],['busy','⏳ بعداً تماس'],['parent','👪 با والدین صحبت شد'],['refuse','⛔ همکاری نکرد']];
 var OUTL = {}; OUT.forEach(function(o){ OUTL[o[0]] = o[1]; });
+var CM = (/[#&]c=([A-Za-z0-9_-]{6,40})/.exec(location.hash) || [])[1] || '';   // پنل مشاور: #c=<شناسه>
+var SRC = CM ? 'c/' + CM + '.json' : 'data.json', KID = CM ? 'c' + CM : 't', PWK = 'nz-pw-' + (CM || 't');
 var S = {D: null, key: null, rk: null, R: [], f: 'todo', q: '', open: null, me: '', busy: false};
-try{ S.me = localStorage.getItem('nz-me') || ''; }catch(e){}
+try{ S.me = localStorage.getItem('nz-me-' + (CM || 't')) || ''; }catch(e){}
 function toast(t){ var e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(function(){ e.classList.remove('on'); }, 2600); }
 function u8(b64){ b64 = b64.replace(/-/g, '+').replace(/_/g, '/'); while(b64.length % 4) b64 += '='; var s = atob(b64), a = new Uint8Array(s.length); for(var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
 function b64(u){ var s = ''; for(var i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
@@ -90,18 +92,18 @@ async function dec(key, o){ var pt = await crypto.subtle.decrypt({name: 'AES-GCM
 async function rkKey(){ return crypto.subtle.importKey('raw', u8(S.D.rk), 'AES-GCM', false, ['encrypt', 'decrypt']); }
 async function encR(obj){ var k = await rkKey(), iv = crypto.getRandomValues(new Uint8Array(12)); var ct = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv: iv}, k, new TextEncoder().encode(JSON.stringify(obj)))); return {v: 1, iv: b64u(iv), ct: b64u(ct)}; }
 function gh(path, opt){ opt = opt || {}; opt.headers = Object.assign({'Authorization': 'Bearer ' + S.D.gh.t, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}, opt.headers || {}); return fetch('https://api.github.com/repos/' + S.D.gh.repo + '/' + path, opt); }
-async function loadRaw(){ var r = await fetch('data.json?t=' + Date.now(), {cache: 'no-store'}); if(!r.ok) throw new Error('هنوز فهرستی منتشر نشده است.'); return r.json(); }
+async function loadRaw(){ var r = await fetch(SRC + '?t=' + Date.now(), {cache: 'no-store'}); if(!r.ok) throw new Error(CM ? 'این پنل پیدا نشد یا هنوز منتشر نشده است.' : 'هنوز فهرستی منتشر نشده است.'); return r.json(); }
 async function unlock(pw){
   var E = await loadRaw(); var key = await pwKey(pw, E.salt, E.it || 310000);
   try{ S.D = await dec(key, E); }catch(e){ throw new Error('رمز درست نیست.'); }
-  try{ sessionStorage.setItem('nz-pw', pw); }catch(e){}
+  try{ sessionStorage.setItem(PWK, pw); }catch(e){}
   S.R = []; render(); syncR();
 }
 async function syncR(){
   if(!S.D || !S.D.gh || !S.D.gh.t) return;
   try{
     var r = await gh('contents/' + S.D.gh.dir + 'r?ref=' + encodeURIComponent(S.D.gh.br || 'main') + '&t=' + Date.now()); if(r.status === 404){ S.R = []; render(); return; } if(!r.ok) throw new Error('GitHub ' + r.status);
-    var L = (await r.json()).filter(function(f){ return /\.json$/.test(f.name); }), have = {}, k = await rkKey();
+    var L = (await r.json()).filter(function(f){ return /\.json$/.test(f.name) && (CM ? f.name.indexOf(KID + '-') === 0 : (f.name.indexOf('t-') === 0 || !/^c/.test(f.name))); }), have = {}, k = await rkKey();
     S.R.forEach(function(x){ have[x._f] = 1; });
     var todo = L.filter(function(f){ return !have[f.name]; }).slice(-300);
     await Promise.all(todo.map(async function(f){ try{ var q = await gh('contents/' + f.path + '?ref=' + encodeURIComponent(S.D.gh.br || 'main'), {headers: {'Accept': 'application/vnd.github.raw+json'}}); var o = await dec(k, await q.json()); o._f = f.name; S.R.push(o); }catch(e){} }));
@@ -139,7 +141,7 @@ function sumText(s){ var m = s.sum7 || {}, t = [];
   return t.join('؛ ') + '.'; }
 function render(){
   var A = $('#app');
-  if(!S.D){ A.innerHTML = '<div class="wrap"><div class="card lock"><div class="logo">🛡</div><b style="font-size:18px">پیگیری تیم نظارت</b><div class="mut">رمز تیم را وارد کن</div><input id="pw" type="password" autocomplete="current-password" placeholder="رمز"><div class="err" id="er"></div><button class="btn pri" id="go" style="width:100%">ورود</button></div></div>';
+  if(!S.D){ A.innerHTML = '<div class="wrap"><div class="card lock"><div class="logo">' + (CM ? '🧑‍🏫' : '🛡') + '</div><b style="font-size:18px">' + (CM ? 'پنل پیگیری مشاور' : 'پیگیری تیم نظارت') + '</b><div class="mut">' + (CM ? 'رمز پنل خودت را وارد کن' : 'رمز تیم را وارد کن') + '</div><input id="pw" type="password" autocomplete="current-password" placeholder="رمز"><div class="err" id="er"></div><button class="btn pri" id="go" style="width:100%">ورود</button></div></div>';
     var go = function(){ var v = $('#pw').value; if(!v) return; $('#go').disabled = true; $('#er').textContent = ''; unlock(v).catch(function(e){ $('#er').textContent = e.message; $('#go').disabled = false; }); };
     $('#go').onclick = go; $('#pw').onkeydown = function(e){ if(e.key === 'Enter') go(); }; setTimeout(function(){ $('#pw').focus(); }, 50); return; }
   if(S.open){ return renderDet(); }
@@ -148,7 +150,7 @@ function render(){
   if(q) L = L.filter(function(s){ return (s.name + ' ' + (s.cons || '')).indexOf(q) >= 0; });
   if(S.f === 'todo') L = L.filter(function(s){ var k = stOf(s)[0]; return k === 'bad' || k === 'warn'; });
   var pr = {bad: 0, warn: 1, '': 2, ok: 3}; L.sort(function(a, b){ return (pr[stOf(a)[0]] - pr[stOf(b)[0]]) || ((b.pri || 0) - (a.pri || 0)) || ((b.sms || 0) - (a.sms || 0)); });
-  A.innerHTML = '<div class="wrap"><div class="top"><div class="logo">🛡</div><div><h1>پیگیری تیم نظارت</h1><small>به‌روزرسانی پرونده‌ها: ' + esc(jalTs(S.D.at)) + (S.me ? ' · ' + esc(S.me) : '') + '</small></div><div class="sp"></div><button class="btn" id="rf" title="به‌روزرسانی">↻</button><button class="btn" id="lo" title="خروج">⎋</button></div>' +
+  A.innerHTML = '<div class="wrap"><div class="top"><div class="logo">' + (CM ? '🧑‍🏫' : '🛡') + '</div><div><h1>' + (CM ? 'پنل پیگیری — ' + esc(S.D.cname || 'مشاور') : 'پیگیری تیم نظارت') + '</h1><small>به‌روزرسانی پرونده‌ها: ' + esc(jalTs(S.D.at)) + (S.me ? ' · ' + esc(S.me) : '') + '</small></div><div class="sp"></div><button class="btn" id="rf" title="به‌روزرسانی">↻</button><button class="btn" id="lo" title="خروج">⎋</button></div>' +
     '<div class="kp"><div><b>' + fa(cnt.all) + '</b><span>دانش‌آموز</span></div><div><b style="color:var(--bad)">' + fa(cnt.todo) + '</b><span>منتظر پیگیری</span></div><div><b style="color:var(--warn)">' + fa(cnt.due) + '</b><span>موعد پیگیری بعدی</span></div><div><b style="color:var(--ok)">' + fa(cnt.done) + '</b><span>پیگیری‌شده</span></div></div>' +
     '<div class="bar"><input id="q" placeholder="جستجوی اسم یا مشاور" value="' + esc(S.q) + '"><div class="seg"><button data-f="todo" class="' + (S.f === 'todo' ? 'on' : '') + '">باید پیگیری شود</button><button data-f="all" class="' + (S.f === 'all' ? 'on' : '') + '">همه</button></div></div>' +
     (L.length ? '<div class="list">' + L.map(function(s){ var st = stOf(s), r = lastRes(s.id), m = s.sum7 || {};
@@ -159,7 +161,7 @@ function render(){
   document.querySelectorAll('.seg button').forEach(function(b){ b.onclick = function(){ S.f = b.dataset.f; render(); }; });
   document.querySelectorAll('.st').forEach(function(c){ c.onclick = function(){ S.open = c.dataset.id; S.sel = {out: '', who: 'stu'}; S.tab = 'sum'; S.form = false; render(); window.scrollTo(0, 0); }; });
   $('#rf').onclick = function(){ syncR(); toast('به‌روز شد'); };
-  $('#lo').onclick = function(){ try{ sessionStorage.removeItem('nz-pw'); }catch(e){} S.D = null; S.R = []; render(); };
+  $('#lo').onclick = function(){ try{ sessionStorage.removeItem(PWK); }catch(e){} S.D = null; S.R = []; render(); };
 }
 function chartDays(s){
   var D = s.days || [], W = 640, H = 150, n = D.length || 1, bw = W / n, mx = Math.max(60, Math.max.apply(null, D.map(function(d){ return Math.max(d.m, d.p); })));
@@ -234,12 +236,12 @@ function renderDet(){
 function keepDraft(){ var t = $('#tx'); if(t) S.draft = t.value; }
 async function save(s, whoOpts){
   if(S.busy) return; var me = $('#me').value.trim(); if(!S.sel.out){ toast('نتیجه را انتخاب کن'); return; } if(!me){ toast('اسمت را بنویس'); $('#me').focus(); return; }
-  S.me = me; try{ localStorage.setItem('nz-me', me); }catch(e){}
+  S.me = me; try{ localStorage.setItem('nz-me-' + (CM || 't'), me); }catch(e){}
   var w = whoOpts.find(function(o){ return o[0] === S.sel.who; }) || whoOpts[0];
-  var o = {v: 1, sid: s.id, ts: Date.now(), by: me, out: S.sel.out, who: w[0], whoL: w[1], text: $('#tx').value.trim().slice(0, 1500), next: $('#nx').value || '', done: $('#dn').checked};
+  var o = {v: 1, role: CM ? 'c' : 't', sid: s.id, ts: Date.now(), by: me, out: S.sel.out, who: w[0], whoL: w[1], text: $('#tx').value.trim().slice(0, 1500), next: $('#nx').value || '', done: $('#dn').checked};
   S.busy = true; $('#sv').disabled = true; $('#sv').textContent = 'در حال ثبت…';
   try{
-    var name = 'r/' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + b64u(crypto.getRandomValues(new Uint8Array(4))) + '.json';
+    var name = 'r/' + KID + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + b64u(crypto.getRandomValues(new Uint8Array(4))) + '.json';
     var body = JSON.stringify(await encR(o));
     var r = await gh('contents/' + S.D.gh.dir + name, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: 'nz: result', content: b64(new TextEncoder().encode(body)), branch: S.D.gh.br || 'main'})});
     if(!r.ok){ var j = {}; try{ j = await r.json(); }catch(e){} throw new Error('ثبت نشد (GitHub ' + r.status + (j.message ? ': ' + j.message : '') + ')'); }
@@ -247,7 +249,7 @@ async function save(s, whoOpts){
   }catch(e){ toast(e.message); }
   finally{ S.busy = false; var b = $('#sv'); if(b){ b.disabled = false; b.textContent = 'ثبت پیگیری'; } }
 }
-var pw = ''; try{ pw = sessionStorage.getItem('nz-pw') || ''; }catch(e){}
+var pw = ''; try{ pw = sessionStorage.getItem(PWK) || ''; }catch(e){}
 render(); if(pw) unlock(pw).catch(function(){ render(); });
 setInterval(function(){ if(S.D && !document.hidden) syncR(); }, 120000);
 })();
