@@ -278,15 +278,15 @@ async function save(s, whoOpts){
 var MOOD = ['', 'خیلی پایین', 'پایین', 'متوسط', 'خوب', 'عالی'];
 var WITH = [['stu', 'خودش'], ['par', 'والدین'], ['both', 'هر دو']];
 function wcRes(kind, sid, key){ var L = S.R.filter(function(r){ return r.kind === kind && r.sid === sid && r.key === key; }); return L[L.length - 1] || null; }
-function wcStat(st){ var W = S.D.wc, r = wcRes('wc', st.id, W.from); return r ? r.a.done : ''; }
+function wcStat(st){ var W = S.D.wc, r = wcRes('wc', st.id, W.from); return r ? (r.a.done === 'noans' && +r.a.tries >= 2 ? 'noans2' : r.a.done) : ''; }
 function pcStat(st){ var r = wcRes('pc', st.id, S.D.pm.key); return r ? r.a.done : ''; }
-function wcChip(d){ return d === 'yes' ? ['ok', '✓ انجام شد'] : d === 'noans' ? ['warn', '📵 جواب نداد'] : d === 'no' ? ['bad', '✕ تماس گرفته نشد'] : ['', 'هنوز انجام نشده']; }
+function wcChip(d){ return d === 'yes' ? ['ok', '✓ انجام شد'] : d === 'noans' ? ['warn', '📵 ۱ بار جواب نداد — دوباره بگیر'] : d === 'noans2' ? ['warn', '⏭ ۲ بار جواب نداد — پرید'] : d === 'no' ? ['bad', '✕ تماس گرفته نشد'] : ['', 'هنوز انجام نشده']; }
 function stDots(st){ return (st.days || []).map(function(d){ return '<i style="background:' + (d.st ? (COL[d.st] || '#9AA1B5') : 'var(--line)') + '" title="' + esc((d.wd || '') + ' ' + (d.st || 'ثبت نشده')) + '"></i>'; }).join(''); }
 function renderCalls(){
   var A = $('#app'), W = S.D.wc, P = S.D.pm, L = W.students.slice(), M = S.mode || 'wc', F = S.cf || 'todo', q = (S.q || '').trim();
   var wDone = L.filter(function(s){ return wcStat(s) === 'yes'; }).length, wTried = L.filter(function(s){ return wcStat(s); }).length, pDone = L.filter(function(s){ return pcStat(s) === 'yes'; }).length;
   var stat = M === 'pc' ? pcStat : wcStat;
-  var V = L.filter(function(s){ var d = stat(s); return (F === 'all' || (F === 'todo' ? d !== 'yes' : d === 'yes')) && (!q || s.name.indexOf(q) >= 0); });
+  var V = L.filter(function(s){ var d = stat(s); return (F === 'all' || (F === 'todo' ? !(d === 'yes' || d === 'noans2') : (d === 'yes' || d === 'noans2'))) && (!q || s.name.indexOf(q) >= 0); });
   var pct = function(a, b){ return b ? Math.round(a / b * 100) : 0; };
   A.innerHTML = '<div class="wrap"><div class="top"><div class="logo">🧑‍🏫</div><div><h1>' + esc(S.D.cname || 'مشاور') + '</h1><small>اپ پیگیری آنلاین · به‌روزرسانی ' + esc(jalTs(S.D.at)) + '</small></div><div class="sp"></div><button class="btn" id="rf" title="به‌روزرسانی">↻</button><button class="btn" id="lo" title="خروج">⎋</button></div>' +
     '<div class="tabs mt">' + [['wc', '📞 تماس هفتگی'], ['pc', '👪 والدین (ماهانه)']].concat((S.D.students || []).length ? [['sp', '📌 پیگیری ویژه (' + fa(S.D.students.length) + ')']] : []).map(function(t){ return '<button data-m="' + t[0] + '" class="' + (M === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
@@ -322,7 +322,7 @@ function renderCall(){
         (s.smart || []).map(function(qq){ return '<label class="qa"><b>' + esc(qq.q) + '</b>' + (qq.hint ? '<small>' + esc(qq.hint) + '</small>' : '') + '<textarea data-q="' + esc(qq.id) + '" rows="2">' + esc((a.qa || {})[qq.id] || '') + '</textarea></label>'; }).join('') +
         '<label class="qa"><b>توافق برای هفته‌ی بعد</b><small>یک کارِ مشخص با عدد؛ مثلاً «هر شب تا ساعت ۲۲ گزارش‌کار، روزی ۴۰ تست ریاضی»</small><textarea id="deal" rows="2">' + esc(a.deal || '') + '</textarea></label>' +
         '<label class="ck2"><input type="checkbox" id="help"' + (a.help === 'yes' ? ' checked' : '') + '> به کمکِ سرمشاور نیاز دارد</label><textarea id="helpTxt" rows="2" placeholder="چه کمکی؟" style="' + (a.help === 'yes' ? '' : 'display:none') + '">' + esc(a.helpTxt || '') + '</textarea>'
-      : a.done ? '<label class="qa"><b>' + (a.done === 'noans' ? 'چند بار و چه ساعتی تماس گرفتی؟' : 'چرا تماس گرفته نشد؟') + '</b><textarea id="why" rows="2">' + esc(a.why || '') + '</textarea></label>' : '') +
+      : a.done ? (a.done === 'noans' ? '<div class="mut">چند بار زنگ زدی؟ (دو بار بی‌جواب = تماس این هفته می‌پرد)</div>' + chipsH('tries', [['1', 'یک بار — بعداً دوباره'], ['2', 'دو بار — پرید']], a.tries) : '') + '<label class="qa"><b>' + (a.done === 'noans' ? 'چند بار و چه ساعتی تماس گرفتی؟' : 'چرا تماس گرفته نشد؟') + '</b><textarea id="why" rows="2">' + esc(a.why || '') + '</textarea></label>' : '') +
       (a.done ? '<label class="qa"><b>یادداشت (اختیاری)</b><textarea id="note" rows="2">' + esc(a.note || '') + '</textarea></label><button class="btn pri" id="sv" style="width:100%;margin-top:8px">' + (prev ? 'به‌روزرسانی' : 'ثبت') + '</button>' : '') + '</div>';
   } else {
     var pw = ((S.D.tels || {})[s.id] || []).filter(function(t){ return t.k !== 'stu'; }).map(function(t){ return [t.k, t.l]; }); if(!pw.length) pw = [['mom', 'مادر'], ['dad', 'پدر']];
