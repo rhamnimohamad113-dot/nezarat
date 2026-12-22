@@ -124,10 +124,13 @@ async function unlock(pw, u, keep){
 async function syncR(){
   if(!S.D || !S.D.gh || !S.D.gh.t) return;
   try{
-    var r = await gh('contents/' + S.D.gh.dir + 'r?ref=' + encodeURIComponent(S.D.gh.br || 'main') + '&t=' + Date.now()); if(r.status === 404){ S.R = []; render(); return; } if(!r.ok) throw new Error('GitHub ' + r.status);
-    var L = (await r.json()).filter(function(f){ return /\.json$/.test(f.name) && (CM ? f.name.indexOf(KID + '-') === 0 : (f.name.indexOf('t-') === 0 || !/^c/.test(f.name))); }), have = {}, k = await rkKey();
+    await boxFlush(); var br = S.D.gh.br || 'main', A = null, r = await gh('git/trees/' + encodeURIComponent(br + ':' + S.D.gh.dir + 'r')); if(r.ok) A = ((await r.json()).tree || []).map(function(x){ return {name: x.path, path: S.D.gh.dir + 'r/' + x.path}; });
+    if(!A){ r = await gh('contents/' + S.D.gh.dir + 'r?ref=' + encodeURIComponent(br) + '&t=' + Date.now()); if(r.status === 404) A = []; else if(!r.ok) throw new Error('GitHub ' + r.status); else A = await r.json(); }
+    var lim = new Date(Date.now() - 35 * 864e5).toISOString().slice(0, 10); A = A.filter(function(f){ var m = /-(\d{4}-\d{2}-\d{2})T/.exec(f.name); return !m || m[1] >= lim; });
+    var L = A.filter(function(f){ return /\.json$/.test(f.name) && (CM ? f.name.indexOf(KID + '-') === 0 : (f.name.indexOf('t-') === 0 || !/^c/.test(f.name))); }), have = {}, k = await rkKey();
     S.R.forEach(function(x){ have[x._f] = 1; });
-    var todo = L.filter(function(f){ return !have[f.name]; }).slice(-300);
+    var todo = L.filter(function(f){ return !have[f.name]; }).sort(function(a, b){ return a.name < b.name ? -1 : 1; }).slice(-400), bx = boxGet();
+    for(var bn in bx){ if(bn.indexOf('r/' + KID + '-') === 0 && !have[bn.slice(2)]) try{ var bo = await dec(k, JSON.parse(bx[bn])); bo._f = bn.slice(2); bo._loc = true; S.R.push(bo); }catch(e){} }
     await Promise.all(todo.map(async function(f){ try{ var q = await gh('contents/' + f.path + '?ref=' + encodeURIComponent(S.D.gh.br || 'main'), {headers: {'Accept': 'application/vnd.github.raw+json'}}); var o = await dec(k, await q.json()); o._f = f.name; S.R.push(o); }catch(e){} }));
     S.R.sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); }); if((!S.open || !S.form) && !S.wopen) { keepDraft(); render(); }
   }catch(e){ console.warn(e); }
@@ -262,25 +265,34 @@ function renderDet(){
 function keepDraft(){ var t = $('#tx'); if(t) S.draft = t.value; }
 async function save(s, whoOpts){
   if(S.busy) return; var me = $('#me').value.trim(); if(!S.sel.out){ toast('نتیجه را انتخاب کن'); return; } if(!me){ toast('اسمت را بنویس'); $('#me').focus(); return; }
+  if(S.sel.out !== 'noans' && S.sel.out !== 'busy' && nW($('#tx').value) < 3){ toast('بنویس در تماس چه شد (حداقل ۳ کلمه)'); $('#tx').focus(); return; }
   S.me = me; try{ localStorage.setItem('nz-me-' + (CM || 't'), me); }catch(e){}
   var w = whoOpts.find(function(o){ return o[0] === S.sel.who; }) || whoOpts[0];
   var o = {v: 1, role: CM ? 'c' : 't', sid: s.id, ts: Date.now(), by: me, out: S.sel.out, who: w[0], whoL: w[1], text: $('#tx').value.trim().slice(0, 1500), next: $('#nx').value || '', done: $('#dn').checked};
   S.busy = true; $('#sv').disabled = true; $('#sv').textContent = 'در حال ثبت…';
   try{
-    var name = 'r/' + KID + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + b64u(crypto.getRandomValues(new Uint8Array(4))) + '.json';
-    var body = JSON.stringify(await encR(o));
-    var r = await gh('contents/' + S.D.gh.dir + name, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: 'nz: result', content: b64(new TextEncoder().encode(body)), branch: S.D.gh.br || 'main'})});
-    if(!r.ok){ var j = {}; try{ j = await r.json(); }catch(e){} throw new Error('ثبت نشد (GitHub ' + r.status + (j.message ? ': ' + j.message : '') + ')'); }
-    o._f = name.slice(2); S.R.push(o); if(o.done) s.done = true; toast('✓ ثبت شد'); S.sel = {out: '', who: 'stu'}; S.draft = ''; S.form = false; S.open = null; render();
+    o.name = s.name; await putRes(o); if(o.done) s.done = true; toast(o._loc ? '📱 روی گوشی ذخیره شد؛ با وصل شدن اینترنت خودش می‌رود' : '✓ ثبت شد'); S.sel = {out: '', who: 'stu'}; S.draft = ''; S.form = false; S.open = null; render();
   }catch(e){ toast(e.message); }
   finally{ S.busy = false; var b = $('#sv'); if(b){ b.disabled = false; b.textContent = 'ثبت پیگیری'; } }
 }
 /* ===== اپ آنلاین مشاور: تماس هفتگی دانش‌آموز + تماس ماهانه‌ی والدین ===== */
 var MOOD = ['', 'خیلی پایین', 'پایین', 'متوسط', 'خوب', 'عالی'];
 var WITH = [['stu', 'خودش'], ['par', 'والدین'], ['both', 'هر دو']];
-function wcRes(kind, sid, key){ var L = S.R.filter(function(r){ return r.kind === kind && r.sid === sid && r.key === key; }); return L[L.length - 1] || null; }
-function wcStat(st){ var W = S.D.wc, r = wcRes('wc', st.id, W.from); return r ? (r.a.done === 'noans' && +r.a.tries >= 2 ? 'noans2' : r.a.done) : ''; }
-function pcStat(st){ var r = wcRes('pc', st.id, S.D.pm.key); return r ? r.a.done : ''; }
+function nW(x){ return String(x || '').trim().split(/\s+/).filter(Boolean).length; }
+function isoD(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function wKey(ts){ var d = new Date(ts); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 1) % 7) - 7); return isoD(d); }
+function mKey(ts){ var P = {}; new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', {year: 'numeric', month: 'numeric', day: 'numeric'}).formatToParts(new Date(ts)).forEach(function(x){ P[x.type] = x.value; }); return parseInt(P.year || P.relatedYear, 10) + '-' + String(+P.month).padStart(2, '0'); }
+function kMax(a, b){ return a > b ? a : b; }
+function curKey(kind){ return kind === 'pc' ? kMax(String(S.D.pm.key), mKey(Date.now())) : kMax(String(S.D.wc.from), wKey(Date.now())); }
+function resKey(r){ return kMax(String(r.key), (r.kind === 'pc' ? mKey : wKey)(r.ts || 0)); }
+function wcRes(kind, sid, key){ var L = S.R.filter(function(r){ return r.kind === kind && String(r.sid) === String(sid) && resKey(r) === key; }); return L[L.length - 1] || null; }
+function missOf(M, a, s){ var X = [], q = a.qa || {}; if(a.done === 'noans'){ if(M === 'wc' ? !a.tries : !nW(a.why)) X.push('چند بار زنگ زدی'); return X; } if(a.done === 'no'){ if(!nW(a.why)) X.push('دلیل'); return X; }
+  if(!a.with) X.push('با چه کسی'); if(!+a.min) X.push('مدت تماس');
+  if(M === 'pc'){ if(!a.sat) X.push('رضایت خانواده'); if(nW(q.home) < 2) X.push('خانواده در خانه چه می‌بیند'); if(!nW(q.concern)) X.push('نگرانی خانواده'); if(nW(a.deal) < 3) X.push('قرار با خانواده'); }
+  else { if(s.last && s.last.deal && !a.prev) X.push('عمل به توافق قبلی'); if(!a.mood) X.push('حال و انگیزه'); if(!(a.obst || []).length) X.push('مانع اصلی'); var sq = (s.smart || []).slice(0, 3), g = sq.filter(function(z){ return nW(q[z.id]) >= 2; }).length, nd = Math.min(2, sq.length); if(g < nd) X.push(fa(nd - g) + ' سؤال این هفته'); if(nW(a.deal) < 3) X.push('توافق هفته‌ی بعد'); }
+  if(a.help === 'yes' && !nW(a.helpTxt)) X.push('چه کمکی از سرمشاور'); return X; }
+function wcStat(st){ var r = wcRes('wc', st.id, curKey('wc')); return r ? (r.a.done === 'noans' && +r.a.tries >= 2 ? 'noans2' : r.a.done) : ''; }
+function pcStat(st){ var r = wcRes('pc', st.id, curKey('pc')); return r ? r.a.done : ''; }
 function wcChip(d){ return d === 'yes' ? ['ok', '✓ انجام شد'] : d === 'noans' ? ['warn', '📵 ۱ بار جواب نداد — دوباره بگیر'] : d === 'noans2' ? ['warn', '⏭ ۲ بار جواب نداد — پرید'] : d === 'no' ? ['bad', '✕ تماس گرفته نشد'] : ['', 'هنوز انجام نشده']; }
 function stDots(st){ return (st.days || []).map(function(d){ return '<i style="background:' + (d.st ? (COL[d.st] || '#9AA1B5') : 'var(--line)') + '" title="' + esc((d.wd || '') + ' ' + (d.st || 'ثبت نشده')) + '"></i>'; }).join(''); }
 function renderCalls(){
@@ -306,7 +318,7 @@ function renderCalls(){
 function chipsH(id, opts, val, multi){ return '<div class="chips" data-k="' + id + '"' + (multi ? ' data-multi="1"' : '') + '>' + opts.map(function(o){ var on = multi ? (val || []).indexOf(o[0]) >= 0 : String(val) === String(o[0]); return '<button type="button" data-v="' + esc(o[0]) + '" class="' + (on ? 'on' : '') + '">' + esc(o[1]) + '</button>'; }).join('') + '</div>'; }
 function renderCall(){
   var W = S.D.wc, P = S.D.pm, M = S.mode === 'pc' ? 'pc' : 'wc', s = W.students.find(function(x){ return String(x.id) === String(S.wopen); }); if(!s){ S.wopen = null; return render(); }
-  var key = M === 'pc' ? P.key : W.from, prev = wcRes(M, s.id, key), a = S.wa || (prev ? JSON.parse(JSON.stringify(prev.a)) : {done: '', with: M === 'pc' ? 'mom' : 'stu', obst: [], qa: {}}); S.wa = a;
+  var key = curKey(M), prev = wcRes(M, s.id, key), a = S.wa || (prev ? JSON.parse(JSON.stringify(prev.a)) : {done: '', with: M === 'pc' ? 'mom' : 'stu', obst: [], qa: {}}); S.wa = a;
   var tels = ((S.D.tels || {})[s.id] || []).filter(function(t){ return M === 'pc' ? t.k !== 'stu' : true; }).map(function(t){ return '<a class="tel" href="tel:' + esc(t.n) + '"><i>📞</i><div><b>' + esc(t.l) + '</b><span>' + esc(t.n) + '</span></div></a>'; }).join('');
   var F = s.file, ex = ((s.exams || {}).list || []).slice(-3).reverse();
   var ctx = '<div class="card"><h4>قبل از تماس</h4>' + ((s.brief || []).length ? '<ul class="bl">' + s.brief.map(function(b){ return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' : '<div class="mut">نکته‌ی خاصی نیست.</div>') +
@@ -345,23 +357,35 @@ function renderCall(){
   document.querySelectorAll('.chips[data-k] button').forEach(function(b){ b.onclick = function(){ grab(); var box = b.parentNode, k = box.dataset.k, v = b.dataset.v; if(box.dataset.multi){ var arr = S.wa[k] = S.wa[k] || [], i = arr.indexOf(v); if(i >= 0) arr.splice(i, 1); else arr.push(v); b.classList.toggle('on'); } else { S.wa[k] = /^\d+$/.test(v) && k !== 'with' ? +v : v; if(k === 'done'){ renderCall(); return; } box.querySelectorAll('button').forEach(function(x){ x.classList.toggle('on', x === b); }); } }; });
   var hb = $('#help'); if(hb) hb.onchange = function(){ $('#helpTxt').style.display = hb.checked ? '' : 'none'; };
   var sv = $('#sv'); if(sv) sv.onclick = async function(){ grab(); var x = S.wa;
-    if(x.done === 'yes' && M === 'wc' && !x.mood){ toast('حال و انگیزه را انتخاب کن'); return; }
+    var ms = missOf(M, x, s); if(ms.length){ toast('برای ثبت، این‌ها مانده: ' + ms.slice(0, 3).join('، ')); return; }
     if(!S.me){ var me = prompt('اسمت (برای ثبت)', S.D.cname || ''); if(!me) return; S.me = me; try{ localStorage.setItem('nz-me-' + (CM || 't'), me); }catch(e){} }
     sv.disabled = true; sv.textContent = 'در حال ثبت…';
-    try{ await putRes({v: 1, role: 'c', kind: M, sid: s.id, key: key, ts: Date.now(), by: S.me, name: s.name, a: x}); toast('✓ ثبت شد'); S.wopen = null; S.wa = null; render(); }
+    try{ await putRes({v: 1, role: 'c', kind: M, sid: s.id, key: key, ts: Date.now(), by: S.me, name: s.name, qs: M === 'wc' ? (s.smart || []).reduce(function(m, z){ if((x.qa || {})[z.id]) m[z.id] = z.q; return m; }, {}) : null, a: x}); toast('✓ ثبت شد'); S.wopen = null; S.wa = null; render(); }
     catch(e){ toast(e.message); sv.disabled = false; sv.textContent = 'ثبت'; } };
 }
+/* صندوق ارسال: نتیجه‌ها (رمزشده) اول روی گوشی ذخیره می‌شوند و بعد از رسیدن به سرور پاک می‌شوند */
+function boxGet(){ try{ return JSON.parse(localStorage.getItem('nz-box') || '{}') || {}; }catch(e){ return {}; } }
+function boxSet(b){ try{ localStorage.setItem('nz-box', JSON.stringify(b)); return true; }catch(e){ return false; } }
+async function putFile(name, body){
+  for(var i = 0; ; i++){
+    var r = await gh('contents/' + S.D.gh.dir + name, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: 'nz: result', content: b64(new TextEncoder().encode(body)), branch: S.D.gh.br || 'main'})}).catch(function(){ return null; });
+    if(r && (r.ok || r.status === 422)) return true;
+    if(i < 4 && r && (r.status === 409 || r.status >= 500)){ await new Promise(function(z){ setTimeout(z, 700 * (i + 1) + Math.random() * 900); }); continue; }
+    return false;
+  }
+}
+async function boxFlush(){ if(!S.D || S.fl) return; S.fl = 1; try{ var b = boxGet(), ks = Object.keys(b).filter(function(n){ return n.indexOf('r/' + KID + '-') === 0; }); for(var i = 0; i < ks.length; i++){ if(!(await putFile(ks[i], b[ks[i]]))) break; var c = boxGet(); delete c[ks[i]]; boxSet(c); } } finally{ S.fl = 0; } }
 async function putRes(o){
   var name = 'r/' + KID + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + b64u(crypto.getRandomValues(new Uint8Array(4))) + '.json';
-  var body = JSON.stringify(await encR(o));
-  var r = await gh('contents/' + S.D.gh.dir + name, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({message: 'nz: result', content: b64(new TextEncoder().encode(body)), branch: S.D.gh.br || 'main'})});
-  if(!r.ok){ var j = {}; try{ j = await r.json(); }catch(e){} throw new Error('ثبت نشد (GitHub ' + r.status + (j.message ? ': ' + j.message : '') + ')'); }
-  o._f = name.slice(2); S.R.push(o); return o;
+  var body = JSON.stringify(await encR(o)), b = boxGet(); b[name] = body; var kept = boxSet(b), ok = await putFile(name, body);
+  if(ok){ b = boxGet(); delete b[name]; boxSet(b); } else if(!kept) throw new Error('ثبت نشد؛ اینترنت را چک کن');
+  o._f = name.slice(2); o._loc = !ok; S.R.push(o); return o;
 }
 var pw = '', LG = null; try{ pw = sessionStorage.getItem(PWK) || ''; LG = JSON.parse(localStorage.getItem(LK) || sessionStorage.getItem(LK) || 'null'); }catch(e){}
 if(!LEG && LG && LG.u && LG.p){ $('#app').innerHTML = '<div class="wrap"><div class="card lock"><div class="logo">📞</div><div class="mut">در حال باز کردن پنل…</div></div></div>'; unlock(LG.p, LG.u, !!localStorage.getItem(LK)).catch(function(e){ S.uName = ''; setMode(''); if(/درست نیست|پیدا نشد/.test(e.message)) try{ localStorage.removeItem(LK); }catch(x){} render(); if($('#us')){ $('#us').value = LG.u; $('#er').textContent = /درست نیست|پیدا نشد/.test(e.message) ? e.message : 'اینترنت را چک کن و دوباره «ورود» را بزن.'; } }); }
 else { render(); if(pw) unlock(pw).catch(function(){ render(); }); }
 setInterval(function(){ if(S.D && !document.hidden) syncR(); }, 120000);
+setInterval(boxFlush, 45000); window.addEventListener('online', boxFlush);
 })();
 </script>
 </body>
