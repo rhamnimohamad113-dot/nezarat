@@ -280,11 +280,16 @@ var MOOD = ['', 'خیلی پایین', 'پایین', 'متوسط', 'خوب', 'ع
 var WITH = [['stu', 'خودش'], ['par', 'والدین'], ['both', 'هر دو']];
 function nW(x){ return String(x || '').trim().split(/\s+/).filter(Boolean).length; }
 function isoD(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function wKey(ts){ var d = new Date(ts); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 1) % 7) - 7); return isoD(d); }
-function mKey(ts){ var P = {}; new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', {year: 'numeric', month: 'numeric', day: 'numeric'}).formatToParts(new Date(ts)).forEach(function(x){ P[x.type] = x.value; }); return parseInt(P.year || P.relatedYear, 10) + '-' + String(+P.month).padStart(2, '0'); }
+/* v6.5: هفته‌ی تماس شنبه تا جمعه، به وقت تهران؛ کلید = شنبه‌ی هفته‌ی قبلش */
+function addD(iso, n){ var d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoD(d); }
+function cwR(k){ var o = {day: 'numeric', month: 'long'}; return jal(addD(k, 7), o) + ' تا ' + jal(addD(k, 13), o); }
+function pKey(){ return addD(curKey('wc'), -7); }
+function lateL(){ var H = (S.D.wkd || {})[pKey()]; if(!H) return []; var ids = H.ids.map(String), ok = H.ok.map(String); return S.D.wc.students.filter(function(s){ if(ids.indexOf(String(s.id)) < 0 || ok.indexOf(String(s.id)) >= 0 || /تعلیق/.test(s.svc || '')) return false; var r = wcRes('wc', s.id, pKey()), a = r && r.a; return !a || !a.done || (a.done === 'noans' && !(+a.tries >= 2)) || (a.done === 'no' && !a.late); }); }
+function wKey(ts){ var d = new Date(new Date(new Date(ts).getTime() + 126e5).toISOString().slice(0, 10) + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 1) % 7) - 7); return isoD(d); }
+function mKey(ts){ var P = {}; new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', {year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'Asia/Tehran'}).formatToParts(new Date(ts)).forEach(function(x){ P[x.type] = x.value; }); return parseInt(P.year || P.relatedYear, 10) + '-' + String(+P.month).padStart(2, '0'); }
 function kMax(a, b){ return a > b ? a : b; }
 function curKey(kind){ return kind === 'pc' ? kMax(String(S.D.pm.key), mKey(Date.now())) : kMax(String(S.D.wc.from), wKey(Date.now())); }
-function resKey(r){ return kMax(String(r.key), (r.kind === 'pc' ? mKey : wKey)(r.ts || 0)); }
+function resKey(r){ if(r.kind === 'wc' && r.a && r.a.late) return String(r.key); return kMax(String(r.key), (r.kind === 'pc' ? mKey : wKey)(r.ts || 0)); }
 function wcRes(kind, sid, key){ var L = S.R.filter(function(r){ return r.kind === kind && String(r.sid) === String(sid) && resKey(r) === key; }); return L[L.length - 1] || null; }
 function missOf(M, a, s){ var X = [], q = a.qa || {}; if(a.done === 'noans'){ if(M === 'wc' ? !a.tries : !nW(a.why)) X.push('چند بار زنگ زدی'); return X; } if(a.done === 'no'){ if(!nW(a.why)) X.push('دلیل'); return X; }
   if(!a.with) X.push('با چه کسی'); if(!+a.min) X.push('مدت تماس');
@@ -294,31 +299,33 @@ function missOf(M, a, s){ var X = [], q = a.qa || {}; if(a.done === 'noans'){ if
 function wcStat(st){ var r = wcRes('wc', st.id, curKey('wc')); return r ? (r.a.done === 'noans' && +r.a.tries >= 2 ? 'noans2' : r.a.done) : ''; }
 function pcStat(st){ var r = wcRes('pc', st.id, curKey('pc')); return r ? r.a.done : ''; }
 function wcChip(d){ return d === 'yes' ? ['ok', '✓ انجام شد'] : d === 'noans' ? ['warn', '📵 ۱ بار جواب نداد — دوباره بگیر'] : d === 'noans2' ? ['warn', '⏭ ۲ بار جواب نداد — پرید'] : d === 'no' ? ['bad', '✕ تماس گرفته نشد'] : ['', 'هنوز انجام نشده']; }
-function stDots(st){ return (st.days || []).map(function(d){ return '<i style="background:' + (d.st ? (COL[d.st] || '#9AA1B5') : 'var(--line)') + '" title="' + esc((d.wd || '') + ' ' + (d.st || 'ثبت نشده')) + '"></i>'; }).join(''); }
+function stDots(st){ return (st.pw ? st.pw.concat(st.tw || []) : st.days || []).map(function(d){ return '<i style="background:' + (d.st ? (COL[d.st] || '#9AA1B5') : 'var(--line)') + '" title="' + esc((d.wd || '') + ' ' + (d.st || 'ثبت نشده')) + '"></i>'; }).join(''); }
 function renderCalls(){
   var A = $('#app'), W = S.D.wc, P = S.D.pm, L = W.students.slice(), M = S.mode || 'wc', F = S.cf || 'todo', q = (S.q || '').trim();
   var wDone = L.filter(function(s){ return wcStat(s) === 'yes'; }).length, wTried = L.filter(function(s){ return wcStat(s); }).length, pDone = L.filter(function(s){ return pcStat(s) === 'yes'; }).length;
   var stat = M === 'pc' ? pcStat : wcStat;
-  var V = L.filter(function(s){ var d = stat(s); return (F === 'all' || (F === 'todo' ? !(d === 'yes' || d === 'noans2') : (d === 'yes' || d === 'noans2'))) && (!q || s.name.indexOf(q) >= 0); });
+  var LL = M === 'wc' ? lateL() : [], LI = LL.map(function(s){ return String(s.id); });
+  var V = L.filter(function(s){ var d = stat(s); if(F === 'todo' && LI.indexOf(String(s.id)) >= 0) return false; return (F === 'all' || (F === 'todo' ? !(d === 'yes' || d === 'noans2') : (d === 'yes' || d === 'noans2'))) && (!q || s.name.indexOf(q) >= 0); });
   var pct = function(a, b){ return b ? Math.round(a / b * 100) : 0; };
   A.innerHTML = '<div class="wrap"><div class="top"><div class="logo">🧑‍🏫</div><div><h1>' + esc(S.D.cname || 'مشاور') + '</h1><small>اپ پیگیری آنلاین · به‌روزرسانی ' + esc(jalTs(S.D.at)) + '</small></div><div class="sp"></div><button class="btn" id="rf" title="به‌روزرسانی">↻</button><button class="btn" id="lo" title="خروج">⎋</button></div>' +
     '<div class="tabs mt">' + [['wc', '📞 تماس هفتگی'], ['pc', '👪 والدین (ماهانه)']].concat((S.D.students || []).length ? [['sp', '📌 پیگیری ویژه (' + fa(S.D.students.length) + ')']] : []).map(function(t){ return '<button data-m="' + t[0] + '" class="' + (M === t[0] ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-    '<div class="card prog"><div><b>' + (M === 'pc' ? 'تماس ماهانه با والدین — ' + esc(P.label) : 'تماس‌های هفته‌ی ' + esc(W.range)) + '</b><span class="mut">' + (M === 'pc' ? fa(pDone) + ' از ' + fa(L.length) + ' خانواده' : fa(wDone) + ' از ' + fa(L.length) + ' دانش‌آموز' + (wTried > wDone ? ' · ' + fa(wTried - wDone) + ' تلاش ناموفق' : '')) + '</span></div><b class="hb3"><i style="width:' + pct(M === 'pc' ? pDone : wDone, L.length) + '%"></i></b><em>' + fa(pct(M === 'pc' ? pDone : wDone, L.length)) + '٪</em></div>' +
+    '<div class="card prog"><div><b>' + (M === 'pc' ? 'تماس ماهانه با والدین — ' + esc(P.label) : 'تماس‌های هفته‌ی ' + esc(cwR(curKey('wc')))) + '</b><span class="mut">' + (M === 'pc' ? fa(pDone) + ' از ' + fa(L.length) + ' خانواده' : fa(wDone) + ' از ' + fa(L.length) + ' دانش‌آموز' + (wTried > wDone ? ' · ' + fa(wTried - wDone) + ' تلاش ناموفق' : '')) + '</span></div><b class="hb3"><i style="width:' + pct(M === 'pc' ? pDone : wDone, L.length) + '%"></i></b><em>' + fa(pct(M === 'pc' ? pDone : wDone, L.length)) + '٪</em></div>' +
     '<div class="bar"><input id="q" placeholder="جستجوی اسم" value="' + esc(S.q || '') + '"><div class="seg">' + [['todo', 'انجام‌نشده'], ['done', 'انجام‌شده'], ['all', 'همه']].map(function(o){ return '<button data-f="' + o[0] + '" class="' + (F === o[0] ? 'on' : '') + '">' + o[1] + '</button>'; }).join('') + '</div></div>' +
+    (M === 'wc' && F === 'todo' && LL.length ? '<div class="card" style="border:1.5px solid var(--warn)"><b>⏰ جامانده از هفته‌ی ' + esc(cwR(pKey())) + '</b><div class="mut">اول این‌ها؛ بعد از ثبت، تماس این هفته‌ی همان دانش‌آموز هم در فهرست می‌آید.</div><div class="list" style="margin-top:8px">' + LL.filter(function(s){ return !q || s.name.indexOf(q) >= 0; }).map(function(s){ return '<div class="card st wcc" data-late="1" data-id="' + esc(s.id) + '" style="--c:var(--warn)"><div class="h"><div class="who"><span class="av" style="background:var(--warn)">' + esc(ini(s.name)) + '</span><div><b>' + esc(s.name) + '</b></div></div><span class="pill warn">⏰ جامانده</span></div></div>'; }).join('') + '</div></div>' : '') +
     (V.length ? '<div class="list">' + V.map(function(s){ var c = wcChip(stat(s)), pc = wcChip(pcStat(s)), brief = (s.brief || []).slice(0, 2);
       return '<div class="card st wcc" data-id="' + esc(s.id) + '" style="--c:' + (s.level === 2 ? 'var(--bad)' : s.level === 1 ? 'var(--warn)' : 'var(--ok)') + '"><div class="h"><div class="who"><span class="av" style="background:' + (s.now ? (COL[s.now.st] || 'var(--pri)') : 'var(--pri)') + '">' + esc(ini(s.name)) + '</span><div><b>' + esc(s.name) + '</b><small>' + (s.now ? esc(s.now.st) + ' · ' + fa(s.now.days) + ' روز' : '') + '</small></div></div><span class="pill ' + c[0] + '">' + c[1] + '</span></div>' +
         '<div class="dots">' + stDots(s) + '</div>' + (M === 'wc' && brief.length ? '<div class="brf">' + brief.map(function(b){ return '<span>' + esc(b) + '</span>'; }).join('') + '</div>' : '') + (M === 'wc' ? '<div class="mut">والدین این ماه: ' + pc[1] + '</div>' : '') + '</div>'; }).join('') + '</div>' : '<div class="card mut">' + (F === 'todo' ? '👌 همه انجام شده.' : 'موردی نیست.') + '</div>') + '</div>';
   document.querySelectorAll('.tabs.mt button').forEach(function(b){ b.onclick = function(){ S.mode = b.dataset.m; S.open = null; render(); }; });
   document.querySelectorAll('.seg button').forEach(function(b){ b.onclick = function(){ S.cf = b.dataset.f; render(); }; });
   $('#q').oninput = function(e){ S.q = e.target.value; var p = e.target.selectionStart; render(); var i = $('#q'); i.focus(); try{ i.setSelectionRange(p, p); }catch(_){} };
-  document.querySelectorAll('.wcc').forEach(function(c){ c.onclick = function(){ S.wopen = c.dataset.id; S.wa = null; render(); window.scrollTo(0, 0); }; });
+  document.querySelectorAll('.wcc').forEach(function(c){ c.onclick = function(){ S.wopen = c.dataset.id; S.wlate = c.dataset.late === '1'; S.wa = null; render(); window.scrollTo(0, 0); }; });
   $('#rf').onclick = function(){ syncR(); toast('به‌روز شد'); };
   if(S.emb) $('#lo').style.display = 'none'; $('#lo').onclick = function(){ if(!confirm('از اپ خارج شوی؟ دفعه‌ی بعد باید دوباره نام کاربری و رمز را بزنی.')) return; try{ sessionStorage.removeItem(PWK); localStorage.removeItem(LK); sessionStorage.removeItem(LK); }catch(e){} S.D = null; S.R = []; S.uName = ''; if(!LEG) setMode(''); render(); };
 }
 function chipsH(id, opts, val, multi){ return '<div class="chips" data-k="' + id + '"' + (multi ? ' data-multi="1"' : '') + '>' + opts.map(function(o){ var on = multi ? (val || []).indexOf(o[0]) >= 0 : String(val) === String(o[0]); return '<button type="button" data-v="' + esc(o[0]) + '" class="' + (on ? 'on' : '') + '">' + esc(o[1]) + '</button>'; }).join('') + '</div>'; }
 function renderCall(){
   var W = S.D.wc, P = S.D.pm, M = S.mode === 'pc' ? 'pc' : 'wc', s = W.students.find(function(x){ return String(x.id) === String(S.wopen); }); if(!s){ S.wopen = null; return render(); }
-  var key = curKey(M), prev = wcRes(M, s.id, key), a = S.wa || (prev ? JSON.parse(JSON.stringify(prev.a)) : {done: '', with: M === 'pc' ? 'mom' : 'stu', obst: [], qa: {}}); S.wa = a;
+  var late = M === 'wc' && !!S.wlate, key = late ? pKey() : curKey(M), prev = wcRes(M, s.id, key), a = S.wa || (prev ? JSON.parse(JSON.stringify(prev.a)) : {done: '', with: M === 'pc' ? 'mom' : 'stu', obst: [], qa: {}}); S.wa = a;
   var tels = ((S.D.tels || {})[s.id] || []).filter(function(t){ return M === 'pc' ? t.k !== 'stu' : true; }).map(function(t){ return '<a class="tel" href="tel:' + esc(t.n) + '"><i>📞</i><div><b>' + esc(t.l) + '</b><span>' + esc(t.n) + '</span></div></a>'; }).join('');
   var F = s.file, ex = ((s.exams || {}).list || []).slice(-3).reverse();
   var ctx = '<div class="card"><h4>قبل از تماس</h4>' + ((s.brief || []).length ? '<ul class="bl">' + s.brief.map(function(b){ return '<li>' + esc(b) + '</li>'; }).join('') + '</ul>' : '<div class="mut">نکته‌ی خاصی نیست.</div>') +
@@ -327,7 +334,7 @@ function renderCall(){
     (s.last && (s.last.deal || s.last.note) ? '<div class="ins" style="margin-top:8px">🤝 توافق هفته‌ی قبل: ' + esc(s.last.deal || s.last.note) + '</div>' : '') + '</div>';
   var f;
   if(M === 'wc'){
-    f = '<div class="card form"><h4>نتیجه‌ی تماس</h4>' + chipsH('done', [['yes', '✓ تماس انجام شد'], ['noans', '📵 جواب نداد'], ['no', '✕ تماس گرفته نشد']], a.done) +
+    f = '<div class="card form"><h4>' + (late ? '⏰ تماس جامانده‌ی هفته‌ی ' + esc(cwR(key)) : 'نتیجه‌ی تماس') + '</h4>' + chipsH('done', [['yes', '✓ تماس انجام شد'], ['noans', '📵 جواب نداد'], ['no', '✕ تماس گرفته نشد']], a.done) +
       (a.done === 'yes' ? '<div class="row2"><label class="mut">مدت (دقیقه)<input id="min" type="number" min="1" max="90" value="' + esc(a.min || '') + '" placeholder="مثلاً ۸"></label><div><div class="mut">با چه کسی</div>' + chipsH('with', WITH, a.with) + '</div></div>' +
         (s.last && s.last.deal ? '<div class="mut">به توافق هفته‌ی قبل عمل کرد؟</div>' + chipsH('prev', [['yes', 'کامل'], ['half', 'تا حدی'], ['no', 'نه']], a.prev) : '') +
         '<div class="mut">حال و انگیزه‌ی این هفته</div>' + chipsH('mood', [1, 2, 3, 4, 5].map(function(i){ return [i, MOOD[i]]; }), a.mood) +
@@ -357,7 +364,7 @@ function renderCall(){
   document.querySelectorAll('.chips[data-k] button').forEach(function(b){ b.onclick = function(){ grab(); var box = b.parentNode, k = box.dataset.k, v = b.dataset.v; if(box.dataset.multi){ var arr = S.wa[k] = S.wa[k] || [], i = arr.indexOf(v); if(i >= 0) arr.splice(i, 1); else arr.push(v); b.classList.toggle('on'); } else { S.wa[k] = /^\d+$/.test(v) && k !== 'with' ? +v : v; if(k === 'done'){ renderCall(); return; } box.querySelectorAll('button').forEach(function(x){ x.classList.toggle('on', x === b); }); } }; });
   var hb = $('#help'); if(hb) hb.onchange = function(){ $('#helpTxt').style.display = hb.checked ? '' : 'none'; };
   var sv = $('#sv'); if(sv) sv.onclick = async function(){ grab(); var x = S.wa;
-    var ms = missOf(M, x, s); if(ms.length){ toast('برای ثبت، این‌ها مانده: ' + ms.slice(0, 3).join('، ')); return; }
+    if(late) x.late = 1; var ms = missOf(M, x, s); if(ms.length){ toast('برای ثبت، این‌ها مانده: ' + ms.slice(0, 3).join('، ')); return; }
     if(!S.me){ var me = prompt('اسمت (برای ثبت)', S.D.cname || ''); if(!me) return; S.me = me; try{ localStorage.setItem('nz-me-' + (CM || 't'), me); }catch(e){} }
     sv.disabled = true; sv.textContent = 'در حال ثبت…';
     try{ await putRes({v: 1, role: 'c', kind: M, sid: s.id, key: key, ts: Date.now(), by: S.me, name: s.name, qs: M === 'wc' ? (s.smart || []).reduce(function(m, z){ if((x.qa || {})[z.id]) m[z.id] = z.q; return m; }, {}) : null, a: x}); toast('✓ ثبت شد'); S.wopen = null; S.wa = null; render(); }
